@@ -1,11 +1,13 @@
 package com.cau.medicheck.domain
 
+import java.time.DayOfWeek
+
 /**
  * "샘플 계정으로 체험하기"가 만드는 예시 데이터. v3 프로토타입의 fresh()를 옮긴 것이다. (DB_DESIGN 부록 D)
  * 안드로이드 기능을 쓰지 않는 순수 Kotlin이라 단위 테스트로 개수를 확인할 수 있다.
  *
- * 만드는 것: 약 3개(각각 매일 한 번), 약마다 32일 전부터 오늘까지 하루 1줄의 기록 = 33일 × 3 = 99줄.
- *   상태: TAKEN 73 · SKIPPED 12 · PENDING 14 (어제까지 96줄 = 72 · 12 · 12, 오늘 3줄 = 1 · 0 · 2)
+ * 만드는 것: 약 5개(각각 매일 한 번), 약마다 32일 전부터 오늘까지 하루 1줄의 기록 = 33일 × 5 = 165줄.
+ *   상태는 statusFor가 정한다(요일을 보므로 개수는 만드는 날의 요일에 따라 한두 줄 다르다).
  *
  * 2026-11-17 결정 6: 약 시작일을 32일 전으로 해서 기록(지난 32일치)과 맞춘다.
  * 01 명세의 처음 안(시작일 38일 전, 117줄)과 다르다. 그 안에서는 38~33일 전의 6일이
@@ -24,7 +26,7 @@ object SampleData {
     val REPEAT_DAYS: String = RepeatDays.encode(RepeatDays.EVERY_DAY)
 
     /**
-     * 샘플 약 하나. no는 v3의 약 번호(1·2·3)로, 상태 공식에 쓰인다.
+     * 샘플 약 하나. no는 약 번호(1~5)로, 상태 공식에 쓰인다.
      * 처음에는 메모에 "아침 식후"를 적었으나, 복용 조건이 생긴 뒤(2026-11-23)로는 조건으로 옮겼다(메모는 비움).
      */
     data class Med(
@@ -59,17 +61,34 @@ object SampleData {
     /** 기록을 만드는 날의 범위: 오늘 기준 며칠 전인지 (-32 ~ 0) */
     val DAY_OFFSETS: IntRange = START_OFFSET..0
 
+    /** 오늘 기준 며칠 전까지를 "모두 복용 완료"로 두는가 (통계의 연속 기록이 이어져 보이게) */
+    const val CLEAN_DAYS = 4
+
     /**
-     * 그날 그 약의 기록 상태 (v3 fresh()의 공식 그대로).
+     * 그날 그 약의 기록 상태.
+     * 처음에는 v3 fresh()의 공식((날짜 + 약 번호)가 9의 배수면 건너뜀, 7의 배수면 미기록)을 그대로 썼으나,
+     * 약 5개가 똑같은 횟수로 빠져 통계의 약 순위·시간대별 비율이 모두 동점이었다. 2026-12-06에 약마다 다르게 바꿨다:
+     *   - 오늘: 08:00 약 3개(1·4·5번)는 복용 완료, 점심·저녁 약은 기록 전
+     *   - 최근 4일: 모두 복용 완료
+     *   - 그 전: 마그네슘(저녁)을 가장 자주, 특히 주말에 빠뜨린다 > 오메가3(점심) > 유산균 > 비타민 D > 루테인
+     * 무작위가 아니라 날짜·약 번호·요일로 정해져서 언제 만들어도 같은 모양이다.
+     *
      * @param dayOffset 오늘이 0, 어제가 -1
      * @param medNo 약 번호 1~5
+     * @param dayOfWeek 그날의 요일
      *
-     * 음수 나머지: Kotlin의 %는 부호가 앞 숫자를 따르지만(-9 % 9 == 0), "0인지"만 보므로 v3(JavaScript)와 같은 결과다.
+     * 음수 나머지: Kotlin의 %는 부호가 앞 숫자를 따르지만(-9 % 9 == 0), "0인지"만 보므로 문제없다.
      */
-    fun statusFor(dayOffset: Int, medNo: Int): DoseStatus = when {
-        dayOffset == 0 -> if (medNo == 1) DoseStatus.TAKEN else DoseStatus.PENDING
-        (dayOffset + medNo) % 9 == 0 -> DoseStatus.SKIPPED
-        (dayOffset + medNo) % 7 == 0 -> DoseStatus.PENDING
+    fun statusFor(dayOffset: Int, medNo: Int, dayOfWeek: DayOfWeek): DoseStatus = when {
+        dayOffset == 0 -> if (medNo == 1 || medNo == 4 || medNo == 5) DoseStatus.TAKEN else DoseStatus.PENDING
+        dayOffset >= -CLEAN_DAYS -> DoseStatus.TAKEN
+        medNo == 3 && dayOfWeek == DayOfWeek.SATURDAY -> DoseStatus.PENDING
+        medNo == 3 && dayOfWeek == DayOfWeek.SUNDAY && dayOffset % 2 == 0 -> DoseStatus.SKIPPED
+        medNo == 3 && dayOffset % 5 == 0 -> DoseStatus.SKIPPED
+        medNo == 2 && (dayOffset + 2) % 6 == 0 -> if (dayOffset % 4 == 0) DoseStatus.PENDING else DoseStatus.SKIPPED
+        medNo == 1 && dayOffset % 13 == 0 -> DoseStatus.SKIPPED
+        medNo == 5 && dayOffset % 9 == 0 -> DoseStatus.PENDING
+        medNo == 4 && dayOffset % 16 == 0 -> DoseStatus.SKIPPED
         else -> DoseStatus.TAKEN
     }
 

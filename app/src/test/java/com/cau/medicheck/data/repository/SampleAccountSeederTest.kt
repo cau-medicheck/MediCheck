@@ -88,7 +88,7 @@ class SampleAccountSeederTest {
         // 먹은 시각은 어제까지의 복용 완료 기록에만 있다
         assertTrue(records.all { (it.actedAt != null) == (it.status == "TAKEN" && it.date != "2026-11-16") })
         val counts = records.groupingBy { it.status }.eachCount()
-        assertEquals(mapOf("TAKEN" to 122, "SKIPPED" to 20, "PENDING" to 23), counts)
+        assertEquals(mapOf("TAKEN" to 140, "SKIPPED" to 13, "PENDING" to 12), counts)
     }
 
     @Test
