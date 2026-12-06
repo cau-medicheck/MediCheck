@@ -104,7 +104,7 @@ class SampleAccountSeeder(
             doseRecordDao.insertAllIgnore(
                 SampleData.DAY_OFFSETS.map { offset ->
                     val date = today.plusDays(offset.toLong())
-                    val status = SampleData.statusFor(offset, med.no)
+                    val status = SampleData.statusFor(offset, med.no, date.dayOfWeek)
                     // 복용 완료 기록에만 "먹은 시각"을 넣는다: 예정 시각에서 몇 분 늦게(또는 일찍)
                     val delay = SampleData.actedDelayMinutes(offset, med.no).takeIf { status == DoseStatus.TAKEN }
                     DoseRecord(

@@ -4,17 +4,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 /**
  * 샘플 계정 데이터의 상태 공식 테스트. (DB_DESIGN 부록 D, 2026-11-17 결정 6: 시작일 32일 전)
- * 개수는 v3 fresh()의 공식을 python으로 돌려 센 값과 같다.
+ * 공식이 요일을 보므로 "오늘"을 2026-12-08(화)로 정해 두고 센다. 개수는 같은 공식을 python으로 돌려 센 값과 같다.
  */
 class SampleDataTest {
 
+    private val today = LocalDate.of(2026, 12, 8)
+
+    private fun statusOf(offset: Int, medNo: Int, today: LocalDate = this.today): DoseStatus =
+        SampleData.statusFor(offset, medNo, today.plusDays(offset.toLong()).dayOfWeek)
+
     /** 주어진 날짜 범위(오늘 기준 며칠 전)의 상태별 개수 */
     private fun countsOf(offsets: IntRange): Map<DoseStatus, Int> =
-        offsets.flatMap { offset -> SampleData.MEDS.map { SampleData.statusFor(offset, it.no) } }
+        offsets.flatMap { offset -> SampleData.MEDS.map { statusOf(offset, it.no) } }
             .groupingBy { it }.eachCount()
+
+    /** 최근 4주(오늘 빼고 27일) 동안 그 약을 빠뜨린(건너뜀·미기록) 횟수 */
+    private fun missesOf(medNo: Int, today: LocalDate = this.today): Int =
+        (-27..-1).count { statusOf(it, medNo, today) != DoseStatus.TAKEN }
 
     @Test
     fun `기록은 32일 전부터 오늘까지 33일 약 5개라 165줄이다`() {
@@ -24,34 +34,42 @@ class SampleDataTest {
     }
 
     @Test
-    fun `전체는 완료 122 건너뜀 20 미기록 23이다`() {
-        val counts = countsOf(SampleData.DAY_OFFSETS)
-        assertEquals(122, counts[DoseStatus.TAKEN])
-        assertEquals(20, counts[DoseStatus.SKIPPED])
-        assertEquals(23, counts[DoseStatus.PENDING])
-    }
-
-    @Test
-    fun `어제까지 32일은 완료 121 건너뜀 20 미기록 19다`() {
+    fun `어제까지 32일은 완료 138 건너뜀 12 미기록 10이다`() {
         val counts = countsOf(-32..-1)
-        assertEquals(121, counts[DoseStatus.TAKEN])
-        assertEquals(20, counts[DoseStatus.SKIPPED])
-        assertEquals(19, counts[DoseStatus.PENDING])
+        assertEquals(138, counts[DoseStatus.TAKEN])
+        assertEquals(12, counts[DoseStatus.SKIPPED])
+        assertEquals(10, counts[DoseStatus.PENDING])
     }
 
     @Test
-    fun `오늘은 비타민 D만 복용 완료다`() {
+    fun `오늘은 08시 약 3개만 복용 완료다`() {
         assertEquals(
-            listOf(DoseStatus.TAKEN, DoseStatus.PENDING, DoseStatus.PENDING, DoseStatus.PENDING, DoseStatus.PENDING),
-            SampleData.MEDS.map { SampleData.statusFor(0, it.no) }
+            listOf(DoseStatus.TAKEN, DoseStatus.PENDING, DoseStatus.PENDING, DoseStatus.TAKEN, DoseStatus.TAKEN),
+            SampleData.MEDS.map { statusOf(0, it.no) }
         )
     }
 
     @Test
-    fun `어제 비타민 D는 건너뜀이고 8일 전 비타민 D는 미기록이다`() {
-        assertEquals(DoseStatus.SKIPPED, SampleData.statusFor(-1, 1))
-        assertEquals(DoseStatus.PENDING, SampleData.statusFor(-8, 1))
-        assertEquals(DoseStatus.TAKEN, SampleData.statusFor(-1, 2))
+    fun `최근 4일은 모두 복용 완료이고 5일 전에는 빠뜨린 약이 있다`() {
+        assertTrue((-4..-1).all { offset -> SampleData.MEDS.all { statusOf(offset, it.no) == DoseStatus.TAKEN } })
+        assertTrue(SampleData.MEDS.any { statusOf(-5, it.no) != DoseStatus.TAKEN })
+    }
+
+    @Test
+    fun `빠뜨린 횟수는 약마다 다르고 어느 요일에 만들어도 마그네슘 오메가3 유산균 비타민 D 루테인 순이다`() {
+        assertEquals(listOf(2, 4, 8, 1, 3), SampleData.MEDS.map { missesOf(it.no) })
+        (0L..6L).forEach { shift ->
+            val misses = SampleData.MEDS.map { missesOf(it.no, today.plusDays(shift)) }
+            assertEquals(listOf(3, 2, 5, 1, 4), misses.indices.sortedByDescending { misses[it] }.map { it + 1 })
+        }
+    }
+
+    @Test
+    fun `마그네슘은 토요일마다 미기록이다`() {
+        // 2026-11-28(토) = 10일 전, 2026-11-21(토) = 17일 전
+        assertEquals(DoseStatus.PENDING, statusOf(-10, 3))
+        assertEquals(DoseStatus.PENDING, statusOf(-17, 3))
+        assertEquals(DoseStatus.TAKEN, statusOf(-10, 1))
     }
 
     @Test
